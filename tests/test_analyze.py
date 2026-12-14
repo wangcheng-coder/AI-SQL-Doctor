@@ -399,6 +399,29 @@ def test_between_on_expression_is_reported():
     assert mysql["performance_claim"] is None
 
 
+def test_ranking_window_without_order_by_is_a_hint():
+    missing = diagnose("SELECT row_number() OVER () FROM orders")
+    hit = next(item for item in missing["findings"] if item["name"] == "窗口函数没有 ORDER BY")
+    assert hit["severity"] == "info"
+    assert "ROW_NUMBER" in hit["evidence"]
+    assert missing["performance_claim"] is None
+
+    ordered = diagnose("SELECT row_number() OVER (ORDER BY id) FROM orders")
+    assert "窗口函数没有 ORDER BY" not in {item["name"] for item in ordered["findings"]}
+
+    partitioned = diagnose("SELECT rank() OVER (PARTITION BY dept) FROM orders")
+    assert "窗口函数没有 ORDER BY" in {item["name"] for item in partitioned["findings"]}
+
+    aggregate = diagnose("SELECT sum(amount) OVER (PARTITION BY dept) FROM orders")
+    assert "窗口函数没有 ORDER BY" not in {item["name"] for item in aggregate["findings"]}
+
+    lagged = diagnose("SELECT lag(amount) OVER (PARTITION BY dept ORDER BY id) FROM orders")
+    assert "窗口函数没有 ORDER BY" not in {item["name"] for item in lagged["findings"]}
+
+    mysql = diagnose("SELECT dense_rank() OVER () FROM orders", dialect="mysql")
+    assert "窗口函数没有 ORDER BY" in {item["name"] for item in mysql["findings"]}
+
+
 def test_truncate_is_reported_separately_from_unqualified_delete():
     truncated = diagnose("TRUNCATE orders")
     hit = next(item for item in truncated["findings"] if item["name"] == "TRUNCATE 会清空表")

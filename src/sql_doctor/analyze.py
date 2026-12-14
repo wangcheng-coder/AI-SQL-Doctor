@@ -105,6 +105,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_update_set_subquery_findings(parsed))
         found.extend(_between_nonsargable_findings(parsed))
         found.extend(_truncate_findings(parsed))
+        found.extend(_window_missing_order_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -239,6 +240,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_update_set_subquery_findings(parsed))
     found.extend(_between_nonsargable_findings(parsed))
     found.extend(_truncate_findings(parsed))
+    found.extend(_window_missing_order_findings(parsed))
     return found
 
 
@@ -492,6 +494,50 @@ def _between_in_filter(node) -> bool:
             return False
         parent = parent.parent
     return False
+
+
+_WINDOW_NEEDS_ORDER = frozenset({
+    "ROW_NUMBER",
+    "RANK",
+    "DENSE_RANK",
+    "NTILE",
+    "LAG",
+    "LEAD",
+    "FIRST_VALUE",
+    "LAST_VALUE",
+    "NTH_VALUE",
+})
+
+
+def _window_missing_order_findings(parsed) -> list[dict]:
+    """排序窗口没有 ORDER BY。聚合窗口和已经写了 ORDER BY 的窗口不算。"""
+    found = []
+    seen = set()
+    for window in parsed.find_all(exp.Window):
+        if window.args.get("order"):
+            continue
+        func = window.this
+        sql_name = getattr(func, "sql_name", None)
+        name = sql_name().upper() if callable(sql_name) else ""
+        if name not in _WINDOW_NEEDS_ORDER:
+            continue
+        evidence = window.sql()
+        if evidence in seen:
+            continue
+        seen.add(evidence)
+        found.append(
+            finding(
+                "窗口函数没有 ORDER BY",
+                "info",
+                evidence,
+                "ROW_NUMBER、RANK、DENSE_RANK、NTILE、LAG、LEAD、FIRST_VALUE、LAST_VALUE、NTH_VALUE 的窗口没有 ORDER BY。同一分区里的顺序不确定。SUM 这类聚合窗口，以及已经写了 ORDER BY 的窗口，不记成这个问题。",
+                "结果可能随执行计划变化，分页和去重也会跟着变。",
+                "在 OVER 里补上调用方需要的 ORDER BY。",
+                "补错排序会改变行的先后。工具不会执行这条语句。",
+                "用同一批数据比较补上 ORDER BY 前后的结果集。不写提升比例。",
+            )
+        )
+    return found
 
 
 def _truncate_findings(parsed) -> list[dict]:

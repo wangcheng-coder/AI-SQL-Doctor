@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.1.23
+
+- `ROW_NUMBER`、`RANK`、`DENSE_RANK`、`NTILE`、`LAG`、`LEAD`、`FIRST_VALUE`、`LAST_VALUE`、`NTH_VALUE` 的窗口没有 `ORDER BY` 时单独标成提示。`SUM` 这类聚合窗口，以及已经写了 `ORDER BY` 的窗口，不记成这个问题。语句仍然不会执行，也不写提升比例。
+
 ## 0.1.22
 
 - `TRUNCATE` 单独标成高风险。它会清空整张表。`DELETE` 或 `UPDATE` 没有 `WHERE` 不记成这个问题。语句仍然不会执行，也不写提升比例。
