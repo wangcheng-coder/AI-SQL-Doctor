@@ -140,6 +140,45 @@ def test_delete_or_update_without_where_is_reported():
     assert "DELETE 或 UPDATE 没有 WHERE" not in {item["name"] for item in selected["findings"]}
 
 
+def test_not_in_subquery_null_trap_is_reported():
+    trapped = diagnose("SELECT id FROM orders WHERE customer_id NOT IN (SELECT id FROM customers)")
+    hit = next(item for item in trapped["findings"] if item["name"] == "NOT IN 子查询的 NULL 陷阱")
+    assert hit["severity"] == "medium"
+    assert "NOT" in hit["evidence"] and "IN" in hit["evidence"] and "SELECT" in hit["evidence"]
+    assert trapped["performance_claim"] is None
+    joined = diagnose(
+        "SELECT o.id FROM orders o JOIN customers c ON o.customer_id = c.id "
+        "AND o.status NOT IN (SELECT status FROM closed_status)"
+    )
+    assert "NOT IN 子查询的 NULL 陷阱" in {item["name"] for item in joined["findings"]}
+    guarded = diagnose(
+        "SELECT id FROM orders WHERE customer_id NOT IN (SELECT id FROM customers WHERE id IS NOT NULL)"
+    )
+    assert "NOT IN 子查询的 NULL 陷阱" in {item["name"] for item in guarded["findings"]}
+    included = diagnose("SELECT id FROM orders WHERE customer_id IN (SELECT id FROM customers)")
+    assert "NOT IN 子查询的 NULL 陷阱" not in {item["name"] for item in included["findings"]}
+    constants = diagnose("SELECT id FROM orders WHERE customer_id NOT IN (1, 2)")
+    assert "NOT IN 子查询的 NULL 陷阱" not in {item["name"] for item in constants["findings"]}
+    null_list = diagnose("SELECT id FROM orders WHERE customer_id NOT IN (1, NULL)")
+    assert "NOT IN 子查询的 NULL 陷阱" not in {item["name"] for item in null_list["findings"]}
+    exists = diagnose("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)")
+    assert "NOT IN 子查询的 NULL 陷阱" not in {item["name"] for item in exists["findings"]}
+    all_cmp = diagnose("SELECT id FROM orders WHERE customer_id <> ALL (SELECT id FROM customers)")
+    assert "NOT IN 子查询的 NULL 陷阱" not in {item["name"] for item in all_cmp["findings"]}
+    deleted = diagnose("DELETE FROM orders")
+    assert "NOT IN 子查询的 NULL 陷阱" not in {item["name"] for item in deleted["findings"]}
+    updated = diagnose("UPDATE orders SET status = 'closed' WHERE customer_id NOT IN (SELECT id FROM customers)")
+    names = [item["name"] for item in updated["findings"]]
+    assert names[0] == "非只读语句"
+    assert "NOT IN 子查询的 NULL 陷阱" in names
+    assert "DELETE 或 UPDATE 没有 WHERE" not in names
+    assert updated["performance_claim"] is None
+    assert updated["index_candidates"] == []
+    mysql = diagnose("SELECT id FROM orders WHERE customer_id NOT IN (SELECT id FROM customers)", dialect="mysql")
+    assert "NOT IN 子查询的 NULL 陷阱" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_or_across_different_columns_is_reported():
     mixed = diagnose("SELECT id FROM orders WHERE status = 'open' OR customer_id = 1")
     assert "OR 连接不同列" in {item["name"] for item in mixed["findings"]}

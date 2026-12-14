@@ -95,6 +95,7 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                     "确认语句带有 WHERE，并且连接账号没有写入权限。不写提升比例。",
                 )
             )
+        found.extend(_not_in_subquery_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -218,6 +219,35 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                         "先看现有索引，再用 EXPLAIN 确认是否出现 Index Scan。",
                     )
                 )
+    found.extend(_not_in_subquery_findings(parsed))
+    return found
+
+
+def _not_in_subquery_findings(parsed) -> list[dict]:
+    """NOT IN (子查询) 在子查询返回 NULL 时会把外层行滤掉。常量列表和 NOT EXISTS 不算。"""
+    found = []
+    seen = set()
+    for node in parsed.find_all(exp.In):
+        if not isinstance(node.parent, exp.Not):
+            continue
+        if not isinstance(node.args.get("query"), exp.Subquery):
+            continue
+        evidence = node.parent.sql()
+        if evidence in seen:
+            continue
+        seen.add(evidence)
+        found.append(
+            finding(
+                "NOT IN 子查询的 NULL 陷阱",
+                "medium",
+                evidence,
+                "NOT IN（子查询）在子查询返回 NULL 时，条件会变成未知，外层匹配行会被丢掉。子查询如果不会返回 NULL，这可以是有意写的。",
+                "结果可能少行，甚至变成空集。这和查询快慢无关。",
+                "改成 NOT EXISTS，或在子查询里去掉 NULL 后再比较结果。",
+                "改写可能改变依赖空值的结果。工具不会执行这条语句。",
+                "用含 NULL 和不含 NULL 的同一批数据比较原语句和改写后的结果集。不写提升比例。",
+            )
+        )
     return found
 
 
