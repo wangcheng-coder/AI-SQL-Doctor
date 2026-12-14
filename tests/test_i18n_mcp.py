@@ -30,6 +30,18 @@ def test_english_order_by_without_limit_keeps_sql_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_unqualified_write_keeps_sql_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "UPDATE orders SET status = 'closed'"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "DELETE or UPDATE has no WHERE")
+    assert hit["severity"] == "high"
+    assert "UPDATE orders SET status" in hit["evidence"]
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+    assert english.json()["report"]["index_candidates"] == []
+
+
 def test_english_findings_keep_no_speedup_claim():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders", "explain": "Seq Scan on orders  (cost=0.00..1.00 rows=1 width=4)"}

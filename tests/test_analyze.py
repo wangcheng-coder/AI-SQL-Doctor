@@ -119,6 +119,27 @@ def test_order_by_without_limit_is_reported():
     assert mysql["performance_claim"] is None
 
 
+def test_delete_or_update_without_where_is_reported():
+    deleted = diagnose("DELETE FROM orders")
+    hit = next(item for item in deleted["findings"] if item["name"] == "DELETE 或 UPDATE 没有 WHERE")
+    assert hit["severity"] == "high"
+    assert "DELETE FROM orders" in hit["evidence"]
+    assert deleted["findings"][0]["name"] == "非只读语句"
+    assert deleted["index_candidates"] == []
+    assert deleted["performance_claim"] is None
+    updated = diagnose("UPDATE orders SET status = 'closed'", dialect="mysql")
+    assert "DELETE 或 UPDATE 没有 WHERE" in {item["name"] for item in updated["findings"]}
+    assert updated["performance_claim"] is None
+    guarded = diagnose("DELETE FROM orders WHERE id = 1")
+    assert "DELETE 或 UPDATE 没有 WHERE" not in {item["name"] for item in guarded["findings"]}
+    inserted = diagnose("INSERT INTO orders (id) VALUES (1)")
+    assert "DELETE 或 UPDATE 没有 WHERE" not in {item["name"] for item in inserted["findings"]}
+    truncated = diagnose("TRUNCATE TABLE orders")
+    assert "DELETE 或 UPDATE 没有 WHERE" not in {item["name"] for item in truncated["findings"]}
+    selected = diagnose("SELECT id FROM orders")
+    assert "DELETE 或 UPDATE 没有 WHERE" not in {item["name"] for item in selected["findings"]}
+
+
 def test_or_across_different_columns_is_reported():
     mixed = diagnose("SELECT id FROM orders WHERE status = 'open' OR customer_id = 1")
     assert "OR 连接不同列" in {item["name"] for item in mixed["findings"]}

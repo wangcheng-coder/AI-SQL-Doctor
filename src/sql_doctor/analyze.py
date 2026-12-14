@@ -82,6 +82,19 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                 "确认连接账号没有写入权限。",
             )
         )
+        if isinstance(parsed, (exp.Delete, exp.Update)) and parsed.args.get("where") is None:
+            found.append(
+                finding(
+                    "DELETE 或 UPDATE 没有 WHERE",
+                    "high",
+                    parsed.sql(),
+                    "DELETE 或 UPDATE 没有 WHERE，一旦执行会改整张表的行。",
+                    "误执行会删掉或改掉全部行。",
+                    "补上限定行的 WHERE，或在独立环境由人确认后再执行。",
+                    "工具不会执行这条语句。漏掉条件会改动整表。",
+                    "确认语句带有 WHERE，并且连接账号没有写入权限。不写提升比例。",
+                )
+            )
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(

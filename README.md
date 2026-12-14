@@ -8,6 +8,7 @@ AI SQL Doctor 解释 SQL 可能慢在哪里。证据来自 SQL 结构和 Postgre
 - 识别表、JOIN、CTE、GROUP BY、ORDER BY、LIMIT 和 OFFSET。
 - 报告前导 `LIKE`、深分页、列上的 `lower`/`upper`、`SELECT *`。`SELECT *` 和 `JOIN` 同时出现时单独标成中等提示。
 - 顶层 `ORDER BY` 没有 `LIMIT` 时标成提示。带了 `LIMIT`，或没有查询级 `ORDER BY`，都不记成这个问题。不写提升比例。
+- `DELETE` 或 `UPDATE` 没有 `WHERE` 时标成高风险。带了 `WHERE` 的写入不记成这个问题。语句不会执行。
 - 解析 EXPLAIN 节点的估算行数和实际行数。顺序扫描只作为信息，不直接判错。
 - 估算和实际行数相差超过 10 倍时给出中等严重度提示。
 - 给出候选索引。候选不是性能承诺，响应里的 `performance_claim` 固定为 `null`。
