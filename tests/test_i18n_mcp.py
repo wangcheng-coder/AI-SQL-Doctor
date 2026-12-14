@@ -122,6 +122,17 @@ def test_english_update_set_subquery_keeps_evidence():
     assert english.json()["report"]["index_candidates"] == []
 
 
+def test_english_between_on_expression_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT id FROM orders WHERE id + 1 BETWEEN 1 AND 10"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "BETWEEN wraps an expression")
+    assert hit["severity"] == "medium"
+    assert "BETWEEN" in hit["evidence"]
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_cross_join_without_where_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}

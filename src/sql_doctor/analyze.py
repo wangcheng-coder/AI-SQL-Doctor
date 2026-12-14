@@ -103,6 +103,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_distinct_without_join_findings(parsed))
         found.extend(_nested_star_findings(parsed))
         found.extend(_update_set_subquery_findings(parsed))
+        found.extend(_between_nonsargable_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -235,6 +236,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_distinct_without_join_findings(parsed))
     found.extend(_nested_star_findings(parsed))
     found.extend(_update_set_subquery_findings(parsed))
+    found.extend(_between_nonsargable_findings(parsed))
     return found
 
 
@@ -440,6 +442,54 @@ def _update_set_subquery_findings(parsed) -> list[dict]:
             "用同一批数据比较原语句和改写后的影响行。不写提升比例。",
         )
     ]
+
+
+def _between_nonsargable_findings(parsed) -> list[dict]:
+    """BETWEEN 左侧不是裸列。lower / upper 包住列时已经另有提示，这里不再记。"""
+    evidence = None
+    for node in parsed.find_all(exp.Between):
+        if not _between_in_filter(node):
+            continue
+        expr = node.this
+        while isinstance(expr, exp.Paren):
+            expr = expr.this
+        if isinstance(expr, exp.Column):
+            continue
+        if isinstance(expr, (exp.Lower, exp.Upper)) and _is_column(expr.this):
+            continue
+        evidence = node.sql()
+        break
+    if not evidence:
+        return []
+    return [
+        finding(
+            "BETWEEN 套在表达式上",
+            "medium",
+            evidence,
+            "BETWEEN 的左侧不是裸列，普通 B-Tree 索引通常用不上。lower 和 upper 包住列时已经另有提示，这里不再记。如果必须先计算再比较，这可以是有意写的。",
+            "表变大后，这个条件可能变成更大范围的扫描。",
+            "把计算挪到比较值一侧，或为这个表达式单独建索引后再看计划。",
+            "改写可能改变边界结果。工具不会执行这条语句。",
+            "用同一批数据比较原语句和改写后的结果集，再用 EXPLAIN 看访问方式。不写提升比例。",
+        )
+    ]
+
+
+def _is_column(expr) -> bool:
+    while isinstance(expr, exp.Paren):
+        expr = expr.this
+    return isinstance(expr, exp.Column)
+
+
+def _between_in_filter(node) -> bool:
+    parent = node.parent
+    while parent is not None:
+        if isinstance(parent, (exp.Where, exp.Having, exp.Join)):
+            return True
+        if isinstance(parent, (exp.Select, exp.Update, exp.Delete)):
+            return False
+        parent = parent.parent
+    return False
 
 
 def _not_in_subquery_findings(parsed) -> list[dict]:

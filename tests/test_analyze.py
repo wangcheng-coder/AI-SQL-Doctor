@@ -373,6 +373,32 @@ def test_update_set_subquery_is_reported():
     assert mysql["index_candidates"] == []
 
 
+def test_between_on_expression_is_reported():
+    casted = diagnose("SELECT id FROM orders WHERE created_at::date BETWEEN '2020-01-01' AND '2020-02-01'")
+    hit = next(item for item in casted["findings"] if item["name"] == "BETWEEN 套在表达式上")
+    assert hit["severity"] == "medium"
+    assert "BETWEEN" in hit["evidence"]
+    assert "created_at" in hit["evidence"]
+    assert casted["performance_claim"] is None
+    shifted = diagnose("SELECT id FROM orders WHERE id + 1 BETWEEN 1 AND 10")
+    assert "BETWEEN 套在表达式上" in {item["name"] for item in shifted["findings"]}
+    truncated = diagnose("SELECT id FROM orders WHERE date_trunc('day', created_at) BETWEEN '2020-01-01' AND '2020-01-02'")
+    assert "BETWEEN 套在表达式上" in {item["name"] for item in truncated["findings"]}
+    plain = diagnose("SELECT id FROM orders WHERE created_at BETWEEN '2020-01-01' AND '2020-02-01'")
+    assert "BETWEEN 套在表达式上" not in {item["name"] for item in plain["findings"]}
+    wrapped = diagnose("SELECT id FROM orders WHERE lower(status) BETWEEN 'a' AND 'z'")
+    wrapped_names = {item["name"] for item in wrapped["findings"]}
+    assert "BETWEEN 套在表达式上" not in wrapped_names
+    assert "条件里的列套了函数" in wrapped_names
+    projected = diagnose("SELECT (id + 1) BETWEEN 1 AND 10 FROM orders")
+    assert "BETWEEN 套在表达式上" not in {item["name"] for item in projected["findings"]}
+    joined = diagnose("SELECT id FROM orders JOIN customers ON orders.id + 0 BETWEEN customers.lo AND customers.hi")
+    assert "BETWEEN 套在表达式上" in {item["name"] for item in joined["findings"]}
+    mysql = diagnose("SELECT id FROM orders WHERE id + 1 BETWEEN 1 AND 10", dialect="mysql")
+    assert "BETWEEN 套在表达式上" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")
