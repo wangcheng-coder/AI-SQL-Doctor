@@ -108,6 +108,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_window_missing_order_findings(parsed))
         found.extend(_merge_findings(parsed))
         found.extend(_offset_without_limit_findings(parsed))
+        found.extend(_for_update_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -245,6 +246,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_window_missing_order_findings(parsed))
     found.extend(_merge_findings(parsed))
     found.extend(_offset_without_limit_findings(parsed))
+    found.extend(_for_update_findings(parsed))
     return found
 
 
@@ -542,6 +544,30 @@ def _window_missing_order_findings(parsed) -> list[dict]:
             )
         )
     return found
+
+
+def _for_update_findings(parsed) -> list[dict]:
+    """SELECT 使用 FOR UPDATE 或 FOR NO KEY UPDATE。FOR SHARE 不算。"""
+    evidence = None
+    for lock in parsed.find_all(exp.Lock):
+        if not lock.args.get("update"):
+            continue
+        evidence = "FOR NO KEY UPDATE" if lock.args.get("key") else "FOR UPDATE"
+        break
+    if not evidence:
+        return []
+    return [
+        finding(
+            "SELECT 使用了行锁",
+            "info",
+            evidence,
+            "SELECT 使用了 FOR UPDATE 或 FOR NO KEY UPDATE，读取时会锁住匹配行。FOR SHARE 和 FOR KEY SHARE 不记成这个问题。如果调用方就是要在事务里锁行，这可以是有意写的。",
+            "锁会挡住其他写入，事务拖久了会让等待变多。",
+            "确认事务会尽快结束，并且锁的范围只覆盖要改的行。",
+            "去掉行锁会让并发写入插进来。工具不会执行这条语句。",
+            "在独立环境看锁等待。不写提升比例。",
+        )
+    ]
 
 
 def _offset_without_limit_findings(parsed) -> list[dict]:

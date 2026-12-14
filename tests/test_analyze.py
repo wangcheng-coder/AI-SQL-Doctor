@@ -447,6 +447,31 @@ def test_truncate_is_reported_separately_from_unqualified_delete():
     assert mysql["index_candidates"] == []
 
 
+def test_for_update_is_a_hint():
+    locked = diagnose("SELECT id FROM orders WHERE id = 1 FOR UPDATE")
+    hit = next(item for item in locked["findings"] if item["name"] == "SELECT 使用了行锁")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "FOR UPDATE"
+    assert "非只读语句" not in {item["name"] for item in locked["findings"]}
+    assert locked["performance_claim"] is None
+    nokey = diagnose("SELECT id FROM orders FOR NO KEY UPDATE")
+    nokey_hit = next(item for item in nokey["findings"] if item["name"] == "SELECT 使用了行锁")
+    assert nokey_hit["evidence"] == "FOR NO KEY UPDATE"
+    shared = diagnose("SELECT id FROM orders FOR SHARE")
+    assert "SELECT 使用了行锁" not in {item["name"] for item in shared["findings"]}
+    key_share = diagnose("SELECT id FROM orders FOR KEY SHARE")
+    assert "SELECT 使用了行锁" not in {item["name"] for item in key_share["findings"]}
+    plain = diagnose("SELECT id FROM orders")
+    assert "SELECT 使用了行锁" not in {item["name"] for item in plain["findings"]}
+    updated = diagnose("UPDATE orders SET name = 'a' WHERE id = 1")
+    assert "SELECT 使用了行锁" not in {item["name"] for item in updated["findings"]}
+    nested = diagnose("WITH s AS (SELECT id FROM orders FOR UPDATE) SELECT id FROM s")
+    assert "SELECT 使用了行锁" in {item["name"] for item in nested["findings"]}
+    mysql = diagnose("SELECT id FROM orders FOR UPDATE", dialect="mysql")
+    assert "SELECT 使用了行锁" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_offset_without_limit_is_a_hint():
     missing = diagnose("SELECT id FROM orders OFFSET 10")
     hit = next(item for item in missing["findings"] if item["name"] == "OFFSET 没有 LIMIT")
