@@ -96,6 +96,7 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                 )
             )
         found.extend(_not_in_subquery_findings(parsed))
+        found.extend(_having_without_group_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -220,6 +221,34 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                     )
                 )
     found.extend(_not_in_subquery_findings(parsed))
+    found.extend(_having_without_group_findings(parsed))
+    return found
+
+
+def _having_without_group_findings(parsed) -> list[dict]:
+    """HAVING 没有 GROUP BY 时，条件作用在整份结果上。已经分组的查询不算。"""
+    found = []
+    seen = set()
+    for select in parsed.find_all(exp.Select):
+        having = select.args.get("having")
+        if having is None or select.args.get("group") is not None:
+            continue
+        evidence = having.sql()
+        if evidence in seen:
+            continue
+        seen.add(evidence)
+        found.append(
+            finding(
+                "HAVING 没有 GROUP BY",
+                "info",
+                evidence,
+                "HAVING 没有 GROUP BY 时，条件作用在整份结果上，而不是每一组。如果本来就要过滤汇总后的一行，这可以是有意写的。",
+                "结果可能整份被丢掉，或和按组过滤的预期不一致。",
+                "如果要按组过滤，补上 GROUP BY；如果只要一行汇总，确认调用方接受这个结果。",
+                "补错分组会改变结果。工具不会执行这条语句。",
+                "用同一批数据比较补上 GROUP BY 前后的结果集。不写提升比例。",
+            )
+        )
     return found
 
 

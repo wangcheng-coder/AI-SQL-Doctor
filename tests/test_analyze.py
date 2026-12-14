@@ -184,3 +184,30 @@ def test_or_across_different_columns_is_reported():
     assert "OR 连接不同列" in {item["name"] for item in mixed["findings"]}
     same = diagnose("SELECT id FROM orders WHERE status = 'open' OR status = 'hold'")
     assert "OR 连接不同列" not in {item["name"] for item in same["findings"]}
+
+
+def test_having_without_group_by_is_reported():
+    missing = diagnose("SELECT id FROM orders HAVING count(*) > 1")
+    hit = next(item for item in missing["findings"] if item["name"] == "HAVING 没有 GROUP BY")
+    assert hit["severity"] == "info"
+    assert "HAVING" in hit["evidence"]
+    assert missing["performance_claim"] is None
+    grouped = diagnose("SELECT id FROM orders GROUP BY id HAVING count(*) > 1")
+    assert "HAVING 没有 GROUP BY" not in {item["name"] for item in grouped["findings"]}
+    no_having = diagnose("SELECT status, count(*) FROM orders GROUP BY status")
+    assert "HAVING 没有 GROUP BY" not in {item["name"] for item in no_having["findings"]}
+    nested = diagnose("SELECT id FROM orders WHERE id IN (SELECT id FROM t HAVING count(*) > 1)")
+    assert "HAVING 没有 GROUP BY" in {item["name"] for item in nested["findings"]}
+    nested_grouped = diagnose(
+        "SELECT id FROM orders WHERE id IN (SELECT id FROM t GROUP BY id HAVING count(*) > 1)"
+    )
+    assert "HAVING 没有 GROUP BY" not in {item["name"] for item in nested_grouped["findings"]}
+    updated = diagnose("UPDATE orders SET status = 'closed' WHERE id IN (SELECT id FROM t HAVING count(*) > 1)")
+    names = [item["name"] for item in updated["findings"]]
+    assert names[0] == "非只读语句"
+    assert "HAVING 没有 GROUP BY" in names
+    assert updated["performance_claim"] is None
+    assert updated["index_candidates"] == []
+    mysql = diagnose("SELECT id FROM orders HAVING count(*) > 1", dialect="mysql")
+    assert "HAVING 没有 GROUP BY" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
