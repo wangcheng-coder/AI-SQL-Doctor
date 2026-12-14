@@ -102,6 +102,23 @@ def test_select_star_with_join_is_separate_from_plain_star():
     assert "连接时返回全部列" in {item["name"] for item in qualified["findings"]}
 
 
+def test_order_by_without_limit_is_reported():
+    missing = diagnose("SELECT id FROM orders ORDER BY created_at DESC")
+    hit = next(item for item in missing["findings"] if item["name"] == "排序没有 LIMIT")
+    assert hit["severity"] == "info"
+    assert "ORDER BY" in hit["evidence"]
+    assert missing["performance_claim"] is None
+    limited = diagnose("SELECT id FROM orders ORDER BY created_at LIMIT 10")
+    assert "排序没有 LIMIT" not in {item["name"] for item in limited["findings"]}
+    unordered = diagnose("SELECT id FROM orders")
+    assert "排序没有 LIMIT" not in {item["name"] for item in unordered["findings"]}
+    windowed = diagnose("SELECT id, row_number() OVER (ORDER BY created_at) AS n FROM orders")
+    assert "排序没有 LIMIT" not in {item["name"] for item in windowed["findings"]}
+    mysql = diagnose("SELECT id FROM orders ORDER BY created_at", dialect="mysql")
+    assert "排序没有 LIMIT" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_or_across_different_columns_is_reported():
     mixed = diagnose("SELECT id FROM orders WHERE status = 'open' OR customer_id = 1")
     assert "OR 连接不同列" in {item["name"] for item in mixed["findings"]}

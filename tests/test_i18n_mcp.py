@@ -19,6 +19,17 @@ def test_english_star_join_finding_keeps_no_speedup_claim():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_order_by_without_limit_keeps_sql_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT id FROM orders ORDER BY created_at"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "ORDER BY has no LIMIT")
+    assert hit["severity"] == "info"
+    assert "ORDER BY created_at" in hit["evidence"]
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_findings_keep_no_speedup_claim():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders", "explain": "Seq Scan on orders  (cost=0.00..1.00 rows=1 width=4)"}

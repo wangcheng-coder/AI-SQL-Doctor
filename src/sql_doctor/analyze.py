@@ -109,6 +109,19 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                 "对照调用方使用的字段后，再用 EXPLAIN 比较。",
             )
         )
+    if structure["order_by"] and not structure["limit"]:
+        found.append(
+            finding(
+                "排序没有 LIMIT",
+                "info",
+                structure["order_by"],
+                "ORDER BY 没有 LIMIT 时，数据库会为全部结果排序。结果集很小或调用方需要完整顺序时，这可以是有意写的。",
+                "行数变大后，排序可能占用更多内存和临时空间。",
+                "如果调用方只需要前几行，补上 LIMIT，或确认业务确实要完整结果。",
+                "漏掉的行会改变结果，不能直接替换生产 SQL。",
+                "对照调用方需要的行数，再用 EXPLAIN 看排序节点。不写提升比例。",
+            )
+        )
     for item in structure["likes"]:
         if str(item["pattern"]).startswith("%"):
             found.append(
