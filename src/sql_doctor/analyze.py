@@ -102,6 +102,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_union_without_all_findings(parsed))
         found.extend(_distinct_without_join_findings(parsed))
         found.extend(_nested_star_findings(parsed))
+        found.extend(_update_set_subquery_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -233,6 +234,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_union_without_all_findings(parsed))
     found.extend(_distinct_without_join_findings(parsed))
     found.extend(_nested_star_findings(parsed))
+    found.extend(_update_set_subquery_findings(parsed))
     return found
 
 
@@ -412,6 +414,32 @@ def _query_projection_has_star(node) -> bool:
     if isinstance(node, exp.Select):
         return _projection_has_star(node)
     return any(_projection_has_star(select) for select in node.find_all(exp.Select))
+
+
+def _update_set_subquery_findings(parsed) -> list[dict]:
+    """UPDATE 的 SET 右侧出现子查询。字面量赋值不算。"""
+    evidence = None
+    for update in parsed.find_all(exp.Update):
+        for expression in update.args.get("expressions") or []:
+            if any(True for _ in expression.find_all(exp.Subquery)):
+                evidence = expression.sql()
+                break
+        if evidence:
+            break
+    if not evidence:
+        return []
+    return [
+        finding(
+            "UPDATE 的 SET 使用了子查询",
+            "medium",
+            evidence,
+            "UPDATE 的赋值右侧是子查询。相关子查询会按行执行；子查询返回多行时，这条语句会失败。如果子查询最多一行，这可以是有意写的。",
+            "行数变大后，按行执行的子查询会放大读取。返回多行时更新不会完成。",
+            "改成 JOIN，或确认子查询最多返回一行。",
+            "改写可能改变写入结果。工具不会执行这条语句。",
+            "用同一批数据比较原语句和改写后的影响行。不写提升比例。",
+        )
+    ]
 
 
 def _not_in_subquery_findings(parsed) -> list[dict]:

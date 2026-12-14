@@ -110,6 +110,18 @@ def test_english_nested_select_star_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_update_set_subquery_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "UPDATE orders SET status = (SELECT name FROM customers WHERE id = orders.customer_id)"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "UPDATE SET uses a subquery")
+    assert hit["severity"] == "medium"
+    assert "SELECT" in hit["evidence"]
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+    assert english.json()["report"]["index_candidates"] == []
+
+
 def test_english_cross_join_without_where_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}

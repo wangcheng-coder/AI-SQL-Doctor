@@ -82,7 +82,7 @@ def _mount_console(app: FastAPI) -> None:
 
 
 def create_app(db_path: str = ":memory:") -> FastAPI:
-    app = FastAPI(title="AI SQL Doctor", version="0.1.19")
+    app = FastAPI(title="AI SQL Doctor", version="0.1.20")
     install(app)
     mount(app)
     _mount_console(app)

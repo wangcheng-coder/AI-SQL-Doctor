@@ -343,6 +343,36 @@ def test_nested_select_star_is_reported():
     assert mysql["performance_claim"] is None
 
 
+def test_update_set_subquery_is_reported():
+    updated = diagnose(
+        "UPDATE orders SET status = (SELECT name FROM customers WHERE customers.id = orders.customer_id)"
+    )
+    hit = next(item for item in updated["findings"] if item["name"] == "UPDATE 的 SET 使用了子查询")
+    assert hit["severity"] == "medium"
+    assert "SELECT" in hit["evidence"]
+    assert "DELETE 或 UPDATE 没有 WHERE" in {item["name"] for item in updated["findings"]}
+    assert updated["performance_claim"] is None
+    assert updated["index_candidates"] == []
+    guarded = diagnose(
+        "UPDATE orders SET status = (SELECT name FROM customers WHERE id = 1) WHERE orders.id = 2"
+    )
+    assert "UPDATE 的 SET 使用了子查询" in {item["name"] for item in guarded["findings"]}
+    assert "DELETE 或 UPDATE 没有 WHERE" not in {item["name"] for item in guarded["findings"]}
+    literal = diagnose("UPDATE orders SET status = 'closed' WHERE id = 1")
+    assert "UPDATE 的 SET 使用了子查询" not in {item["name"] for item in literal["findings"]}
+    selected = diagnose("SELECT id FROM orders WHERE customer_id = (SELECT id FROM customers WHERE name = 'a')")
+    assert "UPDATE 的 SET 使用了子查询" not in {item["name"] for item in selected["findings"]}
+    deleted = diagnose("DELETE FROM orders WHERE id IN (SELECT id FROM archive)")
+    assert "UPDATE 的 SET 使用了子查询" not in {item["name"] for item in deleted["findings"]}
+    mysql = diagnose(
+        "UPDATE orders SET status = (SELECT name FROM customers WHERE id = 1)",
+        dialect="mysql",
+    )
+    assert "UPDATE 的 SET 使用了子查询" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+    assert mysql["index_candidates"] == []
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")
