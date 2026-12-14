@@ -237,3 +237,30 @@ def test_insert_without_column_list_is_reported():
     assert "INSERT 没有列清单" in {item["name"] for item in mysql["findings"]}
     assert mysql["performance_claim"] is None
     assert mysql["index_candidates"] == []
+
+
+def test_explicit_cross_join_without_where_is_reported():
+    missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
+    hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "CROSS JOIN"
+    assert "连接没有条件" in {item["name"] for item in missing["findings"]}
+    assert missing["performance_claim"] is None
+    filtered = diagnose("SELECT id FROM orders CROSS JOIN customers WHERE orders.id = customers.id")
+    assert "CROSS JOIN 没有 WHERE" not in {item["name"] for item in filtered["findings"]}
+    plain = diagnose("SELECT id FROM orders JOIN customers")
+    assert "CROSS JOIN 没有 WHERE" not in {item["name"] for item in plain["findings"]}
+    assert "连接没有条件" in {item["name"] for item in plain["findings"]}
+    comma = diagnose("SELECT id FROM orders, customers")
+    assert "CROSS JOIN 没有 WHERE" not in {item["name"] for item in comma["findings"]}
+    nested = diagnose("SELECT id FROM (SELECT id FROM orders CROSS JOIN customers) s WHERE s.id = 1")
+    assert "CROSS JOIN 没有 WHERE" in {item["name"] for item in nested["findings"]}
+    inner_filtered = diagnose("SELECT id FROM (SELECT id FROM orders CROSS JOIN customers WHERE orders.id = 1) s")
+    assert "CROSS JOIN 没有 WHERE" not in {item["name"] for item in inner_filtered["findings"]}
+    literal = diagnose("SELECT 'CROSS JOIN' AS label FROM orders")
+    assert "CROSS JOIN 没有 WHERE" not in {item["name"] for item in literal["findings"]}
+    commented = diagnose("SELECT id FROM orders -- CROSS JOIN customers\n")
+    assert "CROSS JOIN 没有 WHERE" not in {item["name"] for item in commented["findings"]}
+    mysql = diagnose("SELECT id FROM orders CROSS JOIN customers", dialect="mysql")
+    assert "CROSS JOIN 没有 WHERE" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None

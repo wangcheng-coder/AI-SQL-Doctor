@@ -67,7 +67,7 @@ def _projection_has_star(parsed) -> bool:
     return False
 
 
-def _sql_findings(parsed, structure: dict) -> list[dict]:
+def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found = []
     if not isinstance(parsed, exp.Select):
         found.append(
@@ -98,6 +98,7 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
         found.extend(_not_in_subquery_findings(parsed))
         found.extend(_having_without_group_findings(parsed))
         found.extend(_insert_without_columns_findings(parsed))
+        found.extend(_cross_join_without_where_findings(sql))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -223,6 +224,7 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
                 )
     found.extend(_not_in_subquery_findings(parsed))
     found.extend(_having_without_group_findings(parsed))
+    found.extend(_cross_join_without_where_findings(sql))
     return found
 
 
@@ -272,6 +274,59 @@ def _insert_without_columns_findings(parsed) -> list[dict]:
             "在 INSERT 里写上列名，再对照值的顺序。",
             "写错列名会改变写入结果。工具不会执行这条语句。",
             "对照表结构核对列名和值。不写提升比例。",
+        )
+    ]
+
+
+def _cross_join_without_where_findings(sql: str) -> list[dict]:
+    """显式 CROSS JOIN 所在的 SELECT 没有 WHERE。普通 JOIN 和逗号连接不算。"""
+    if not sql or not re.search(r"(?i)\bcross\s+join\b", sql):
+        return []
+    from sqlglot.tokens import Tokenizer
+
+    scopes: list[dict] = []
+    depth = 0
+    flagged = False
+    tokens = [tok for tok in Tokenizer().tokenize(sql) if tok.text]
+    index = 0
+    while index < len(tokens):
+        kind = tokens[index].token_type.name
+        if kind == "L_PAREN":
+            depth += 1
+        elif kind == "R_PAREN":
+            depth = max(0, depth - 1)
+            while scopes and scopes[-1]["depth"] > depth:
+                scope = scopes.pop()
+                if scope["crosses"] and not scope["where"]:
+                    flagged = True
+        elif kind == "SELECT":
+            scopes.append({"depth": depth, "where": False, "crosses": False})
+        elif kind == "WHERE" and scopes:
+            for scope in reversed(scopes):
+                if scope["depth"] <= depth:
+                    scope["where"] = True
+                    break
+        elif kind == "CROSS" and index + 1 < len(tokens) and tokens[index + 1].token_type.name == "JOIN":
+            if scopes:
+                scopes[-1]["crosses"] = True
+            index += 1
+        index += 1
+    while scopes:
+        scope = scopes.pop()
+        if scope["crosses"] and not scope["where"]:
+            flagged = True
+    if not flagged:
+        return []
+    return [
+        finding(
+            "CROSS JOIN 没有 WHERE",
+            "info",
+            "CROSS JOIN",
+            "显式 CROSS JOIN 所在的查询没有 WHERE。结果是两边行的乘积，有时是有意写的。没有 ON 的普通 JOIN 不记成这个问题。",
+            "两边行数都大时，结果集会迅速变大。",
+            "如果本意是等值连接，改成带条件的 JOIN；如果确实要乘积，确认调用方接受全部组合。",
+            "补错条件会改变结果集。工具不会执行这条语句。",
+            "核对是否需要过滤，并用同一批数据比较行数。不写提升比例。",
         )
     ]
 
@@ -644,7 +699,7 @@ def diagnose(sql: str, explain: str | None = None, dialect: str = "postgres", ex
         "structure": structure,
         "explain_nodes": nodes,
         "cost_shares": shares,
-        "findings": _sql_findings(parsed, structure) + _explain_findings(nodes) + _cost_findings(shares),
+        "findings": _sql_findings(parsed, structure, sql) + _explain_findings(nodes) + _cost_findings(shares),
         "index_candidates": _index_candidates(parsed, existing_indexes),
         "performance_claim": None,
     }

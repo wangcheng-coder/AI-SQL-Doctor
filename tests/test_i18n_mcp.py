@@ -77,6 +77,17 @@ def test_english_insert_without_column_list_keeps_sql_evidence():
     assert english.json()["report"]["index_candidates"] == []
 
 
+def test_english_cross_join_without_where_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "CROSS JOIN has no WHERE")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "CROSS JOIN"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_findings_keep_no_speedup_claim():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders", "explain": "Seq Scan on orders  (cost=0.00..1.00 rows=1 width=4)"}
