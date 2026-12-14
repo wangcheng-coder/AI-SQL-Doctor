@@ -133,6 +133,17 @@ def test_english_between_on_expression_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_offset_without_limit_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT id FROM orders OFFSET 10"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "OFFSET has no LIMIT")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "OFFSET 10"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_merge_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {

@@ -107,6 +107,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_truncate_findings(parsed))
         found.extend(_window_missing_order_findings(parsed))
         found.extend(_merge_findings(parsed))
+        found.extend(_offset_without_limit_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -243,6 +244,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_truncate_findings(parsed))
     found.extend(_window_missing_order_findings(parsed))
     found.extend(_merge_findings(parsed))
+    found.extend(_offset_without_limit_findings(parsed))
     return found
 
 
@@ -540,6 +542,26 @@ def _window_missing_order_findings(parsed) -> list[dict]:
             )
         )
     return found
+
+
+def _offset_without_limit_findings(parsed) -> list[dict]:
+    """顶层 OFFSET 没有 LIMIT。已经写了 LIMIT，或只在子查询里 OFFSET，不算。"""
+    if not isinstance(parsed, exp.Select):
+        return []
+    if parsed.args.get("limit") is not None or parsed.args.get("offset") is None:
+        return []
+    return [
+        finding(
+            "OFFSET 没有 LIMIT",
+            "info",
+            parsed.args["offset"].sql() or "OFFSET",
+            "查询顶层写了 OFFSET 但没有 LIMIT。数据库仍会跳过前面的行，再返回后面的全部行。已经写了 LIMIT 的查询，以及只在子查询里 OFFSET 的查询，不记成这个问题。OFFSET 很大时，深分页是另一条提示。",
+            "跳过的行越多，读到的数据越多，结果集也可能比调用方需要的更大。",
+            "如果只要一页，补上 LIMIT；如果确实要剩余的全部行，确认调用方接受。",
+            "漏掉的行会改变结果。工具不会执行这条语句。",
+            "对照调用方需要的行数，再用 EXPLAIN 看扫描。不写提升比例。",
+        )
+    ]
 
 
 def _merge_findings(parsed) -> list[dict]:

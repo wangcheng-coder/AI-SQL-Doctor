@@ -447,6 +447,32 @@ def test_truncate_is_reported_separately_from_unqualified_delete():
     assert mysql["index_candidates"] == []
 
 
+def test_offset_without_limit_is_a_hint():
+    missing = diagnose("SELECT id FROM orders OFFSET 10")
+    hit = next(item for item in missing["findings"] if item["name"] == "OFFSET 没有 LIMIT")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "OFFSET 10"
+    assert "深分页" not in {item["name"] for item in missing["findings"]}
+    assert missing["performance_claim"] is None
+    limited = diagnose("SELECT id FROM orders OFFSET 10 LIMIT 5")
+    assert "OFFSET 没有 LIMIT" not in {item["name"] for item in limited["findings"]}
+    deep = diagnose("SELECT id FROM orders OFFSET 2000 LIMIT 5")
+    deep_names = {item["name"] for item in deep["findings"]}
+    assert "OFFSET 没有 LIMIT" not in deep_names
+    assert "深分页" in deep_names
+    nested = diagnose("SELECT id FROM (SELECT id FROM orders OFFSET 5) s")
+    assert "OFFSET 没有 LIMIT" not in {item["name"] for item in nested["findings"]}
+    plain = diagnose("SELECT id FROM orders")
+    assert "OFFSET 没有 LIMIT" not in {item["name"] for item in plain["findings"]}
+    ordered = diagnose("SELECT id FROM orders ORDER BY id OFFSET 10")
+    ordered_names = {item["name"] for item in ordered["findings"]}
+    assert "OFFSET 没有 LIMIT" in ordered_names
+    assert "排序没有 LIMIT" in ordered_names
+    mysql = diagnose("SELECT id FROM orders OFFSET 10", dialect="mysql")
+    assert "OFFSET 没有 LIMIT" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_merge_is_reported_separately_from_update():
     merged = diagnose(
         "MERGE INTO orders USING customers ON orders.id = customers.id "

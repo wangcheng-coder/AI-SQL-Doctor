@@ -13,7 +13,7 @@ from sql_doctor.i18n import localize_error, negotiate, text, translate_payload
 bound_app: ContextVar = ContextVar("bound_app")
 PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 SERVER_NAME = "ai-sql-doctor"
-SERVER_VERSION = "0.1.24"
+SERVER_VERSION = "0.1.25"
 
 
 class ToolError(ValueError):
