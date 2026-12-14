@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.1.28
+
+- 同一层查询同时写了 `SELECT DISTINCT` 和 `GROUP BY` 时单独标成提示。`DISTINCT ON`，以及没有 `GROUP BY` 的 `DISTINCT`，不记成这个问题。没有 `JOIN` 的 `DISTINCT` 仍由原来的提示负责。语句仍然不会执行，也不写提升比例。
+
 ## 0.1.27
 
 - `VACUUM` 或 `ANALYZE` 单独标成提示。它们会清理死元组或重写统计信息。`EXPLAIN` 和 `EXPLAIN ANALYZE` 不记成这个问题。语句仍然不会执行，也不写提升比例。

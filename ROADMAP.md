@@ -125,3 +125,7 @@ Spring AI 通过 MCP 获取诊断。诊断不连接数据库，也不写提升�
 ## 0.1.27
 
 `VACUUM` 或 `ANALYZE` 会单独提示维护语句。`EXPLAIN ANALYZE` 不算。工具仍然不执行语句，也不写提升比例。
+
+## 0.1.28
+
+同一层 `DISTINCT` 和 `GROUP BY` 会单独提示。`DISTINCT ON` 不算。工具仍然不执行语句，也不写提升比例。

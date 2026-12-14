@@ -133,6 +133,17 @@ def test_english_between_on_expression_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_distinct_with_group_by_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT DISTINCT dept FROM orders GROUP BY dept"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "DISTINCT and GROUP BY appear together")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "DISTINCT"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_vacuum_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "VACUUM orders"}

@@ -101,6 +101,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_cross_join_without_where_findings(sql))
         found.extend(_union_without_all_findings(parsed))
         found.extend(_distinct_without_join_findings(parsed))
+        found.extend(_distinct_with_group_findings(parsed))
         found.extend(_nested_star_findings(parsed))
         found.extend(_update_set_subquery_findings(parsed))
         found.extend(_between_nonsargable_findings(parsed))
@@ -240,6 +241,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_cross_join_without_where_findings(sql))
     found.extend(_union_without_all_findings(parsed))
     found.extend(_distinct_without_join_findings(parsed))
+    found.extend(_distinct_with_group_findings(parsed))
     found.extend(_nested_star_findings(parsed))
     found.extend(_update_set_subquery_findings(parsed))
     found.extend(_between_nonsargable_findings(parsed))
@@ -371,6 +373,27 @@ def _union_without_all_findings(parsed) -> list[dict]:
             "用同一批含重复行的数据比较 UNION 和 UNION ALL 的结果集。不写提升比例。",
         )
     ]
+
+
+def _distinct_with_group_findings(parsed) -> list[dict]:
+    """同一层 SELECT DISTINCT 又写了 GROUP BY。DISTINCT ON 不算。没有 GROUP BY 的 DISTINCT 仍由另一条提示负责。"""
+    for select in parsed.find_all(exp.Select):
+        distinct = select.args.get("distinct")
+        if distinct is None or distinct.args.get("on") or not select.args.get("group"):
+            continue
+        return [
+            finding(
+                "DISTINCT 和 GROUP BY 同时出现",
+                "info",
+                "DISTINCT",
+                "同一层查询既写了 SELECT DISTINCT，又写了 GROUP BY。分组本身就会按组去重，DISTINCT 常常是多写的。DISTINCT ON，以及没有 GROUP BY 的 DISTINCT，不记成这个问题。",
+                "结果集很大时，多一次去重会多占内存。",
+                "如果分组已经覆盖要去重的列，去掉 DISTINCT，再比较结果集。",
+                "去掉 DISTINCT 可能留下分组没有覆盖的重复值。工具不会执行这条语句。",
+                "用同一批数据比较去掉 DISTINCT 前后的结果集。不写提升比例。",
+            )
+        ]
+    return []
 
 
 def _distinct_without_join_findings(parsed) -> list[dict]:

@@ -447,6 +447,30 @@ def test_truncate_is_reported_separately_from_unqualified_delete():
     assert mysql["index_candidates"] == []
 
 
+def test_distinct_with_group_by_is_a_hint():
+    both = diagnose("SELECT DISTINCT dept FROM orders GROUP BY dept")
+    hit = next(item for item in both["findings"] if item["name"] == "DISTINCT 和 GROUP BY 同时出现")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "DISTINCT"
+    assert "DISTINCT 没有 JOIN" in {item["name"] for item in both["findings"]}
+    assert both["performance_claim"] is None
+    joined = diagnose("SELECT DISTINCT orders.dept FROM orders JOIN customers ON orders.id = customers.id GROUP BY orders.dept")
+    joined_names = {item["name"] for item in joined["findings"]}
+    assert "DISTINCT 和 GROUP BY 同时出现" in joined_names
+    assert "DISTINCT 没有 JOIN" not in joined_names
+    distinct_on = diagnose("SELECT DISTINCT ON (dept) dept FROM orders GROUP BY dept")
+    assert "DISTINCT 和 GROUP BY 同时出现" not in {item["name"] for item in distinct_on["findings"]}
+    only_distinct = diagnose("SELECT DISTINCT dept FROM orders")
+    only_names = {item["name"] for item in only_distinct["findings"]}
+    assert "DISTINCT 和 GROUP BY 同时出现" not in only_names
+    assert "DISTINCT 没有 JOIN" in only_names
+    grouped = diagnose("SELECT dept FROM orders GROUP BY dept")
+    assert "DISTINCT 和 GROUP BY 同时出现" not in {item["name"] for item in grouped["findings"]}
+    mysql = diagnose("SELECT DISTINCT dept FROM orders GROUP BY dept", dialect="mysql")
+    assert "DISTINCT 和 GROUP BY 同时出现" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_vacuum_or_analyze_is_a_hint():
     vacuumed = diagnose("VACUUM orders")
     hit = next(item for item in vacuumed["findings"] if item["name"] == "VACUUM 或 ANALYZE 会改统计信息")
