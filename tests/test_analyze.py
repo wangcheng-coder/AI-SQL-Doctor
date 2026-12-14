@@ -272,6 +272,38 @@ def test_union_without_all_is_reported():
     assert mysql["performance_claim"] is None
 
 
+def test_distinct_without_join_is_reported():
+    plain = diagnose("SELECT DISTINCT id FROM orders")
+    hit = next(item for item in plain["findings"] if item["name"] == "DISTINCT 没有 JOIN")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "DISTINCT"
+    assert plain["performance_claim"] is None
+    grouped = diagnose("SELECT DISTINCT status FROM orders GROUP BY status")
+    assert "DISTINCT 没有 JOIN" in {item["name"] for item in grouped["findings"]}
+    joined = diagnose("SELECT DISTINCT o.id FROM orders o JOIN customers c ON o.customer_id = c.id")
+    assert "DISTINCT 没有 JOIN" not in {item["name"] for item in joined["findings"]}
+    comma = diagnose("SELECT DISTINCT id FROM orders, customers")
+    assert "DISTINCT 没有 JOIN" not in {item["name"] for item in comma["findings"]}
+    on_expr = diagnose("SELECT DISTINCT ON (id) id, status FROM orders")
+    assert "DISTINCT 没有 JOIN" not in {item["name"] for item in on_expr["findings"]}
+    counted = diagnose("SELECT count(DISTINCT customer_id) FROM orders")
+    assert "DISTINCT 没有 JOIN" not in {item["name"] for item in counted["findings"]}
+    nested = diagnose("SELECT id FROM (SELECT DISTINCT status FROM orders) s")
+    assert "DISTINCT 没有 JOIN" in {item["name"] for item in nested["findings"]}
+    literal = diagnose("SELECT 'DISTINCT' AS label FROM orders")
+    assert "DISTINCT 没有 JOIN" not in {item["name"] for item in literal["findings"]}
+    commented = diagnose("SELECT id FROM orders -- DISTINCT\n")
+    assert "DISTINCT 没有 JOIN" not in {item["name"] for item in commented["findings"]}
+    inserted = diagnose("INSERT INTO orders SELECT DISTINCT id FROM staging")
+    assert "INSERT 没有列清单" in {item["name"] for item in inserted["findings"]}
+    assert "DISTINCT 没有 JOIN" in {item["name"] for item in inserted["findings"]}
+    assert inserted["performance_claim"] is None
+    assert inserted["index_candidates"] == []
+    mysql = diagnose("SELECT DISTINCT id FROM orders", dialect="mysql")
+    assert "DISTINCT 没有 JOIN" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")

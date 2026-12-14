@@ -88,6 +88,17 @@ def test_english_union_without_all_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_distinct_without_join_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT DISTINCT id FROM orders"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "DISTINCT has no JOIN")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "DISTINCT"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_cross_join_without_where_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}

@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.1.18
+
+- `SELECT DISTINCT` 且同一层没有 `JOIN` 时单独标成提示。带 `JOIN` 的 `DISTINCT`、`DISTINCT ON` 和 `COUNT(DISTINCT)` 不记成这个问题。语句仍然不会执行，也不写提升比例。
+
 ## 0.1.17
 
 - `UNION` 没有 `ALL` 时单独标成提示。已经写了 `UNION ALL` 的查询、`EXCEPT` 和 `INTERSECT` 不记成这个问题。语句仍然不会执行，也不写提升比例。

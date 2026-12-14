@@ -100,6 +100,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_insert_without_columns_findings(parsed))
         found.extend(_cross_join_without_where_findings(sql))
         found.extend(_union_without_all_findings(parsed))
+        found.extend(_distinct_without_join_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -227,6 +228,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_having_without_group_findings(parsed))
     found.extend(_cross_join_without_where_findings(sql))
     found.extend(_union_without_all_findings(parsed))
+    found.extend(_distinct_without_join_findings(parsed))
     return found
 
 
@@ -349,6 +351,27 @@ def _union_without_all_findings(parsed) -> list[dict]:
             "用同一批含重复行的数据比较 UNION 和 UNION ALL 的结果集。不写提升比例。",
         )
     ]
+
+
+def _distinct_without_join_findings(parsed) -> list[dict]:
+    """SELECT DISTINCT 且同一层没有 JOIN。DISTINCT ON、COUNT(DISTINCT) 和带 JOIN 的 DISTINCT 不算。"""
+    for select in parsed.find_all(exp.Select):
+        distinct = select.args.get("distinct")
+        if distinct is None or distinct.args.get("on") or select.args.get("joins"):
+            continue
+        return [
+            finding(
+                "DISTINCT 没有 JOIN",
+                "info",
+                "DISTINCT",
+                "SELECT DISTINCT 所在的查询没有 JOIN。去重会多做一次工作，如果调用方本来就要去掉重复值，这可以是有意写的。带 JOIN 的 DISTINCT、DISTINCT ON 和 COUNT(DISTINCT) 不记成这个问题。",
+                "结果集很大时，去重会多占内存和临时空间，重复值也会被丢掉。",
+                "如果调用方要保留重复值，去掉 DISTINCT；如果确实要去重，确认结果可以少行。",
+                "去掉 DISTINCT 会保留重复值。工具不会执行这条语句。",
+                "用同一批含重复值的数据比较去掉 DISTINCT 前后的结果集。不写提升比例。",
+            )
+        ]
+    return []
 
 
 def _not_in_subquery_findings(parsed) -> list[dict]:
