@@ -99,6 +99,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_having_without_group_findings(parsed))
         found.extend(_insert_without_columns_findings(parsed))
         found.extend(_cross_join_without_where_findings(sql))
+        found.extend(_union_without_all_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -225,6 +226,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_not_in_subquery_findings(parsed))
     found.extend(_having_without_group_findings(parsed))
     found.extend(_cross_join_without_where_findings(sql))
+    found.extend(_union_without_all_findings(parsed))
     return found
 
 
@@ -327,6 +329,24 @@ def _cross_join_without_where_findings(sql: str) -> list[dict]:
             "如果本意是等值连接，改成带条件的 JOIN；如果确实要乘积，确认调用方接受全部组合。",
             "补错条件会改变结果集。工具不会执行这条语句。",
             "核对是否需要过滤，并用同一批数据比较行数。不写提升比例。",
+        )
+    ]
+
+
+def _union_without_all_findings(parsed) -> list[dict]:
+    """UNION 会去重。UNION ALL、EXCEPT 和 INTERSECT 不算。"""
+    if not any(node.args.get("distinct") for node in parsed.find_all(exp.Union)):
+        return []
+    return [
+        finding(
+            "UNION 没有 ALL",
+            "info",
+            "UNION",
+            "UNION 没有 ALL 时会去掉重复行，还要额外做去重。如果调用方本来就要去重，这可以是有意写的。UNION ALL 不记成这个问题。",
+            "结果集很大时，去重会多占内存和临时空间，重复行也会被丢掉。",
+            "如果调用方要保留重复行，改成 UNION ALL；如果确实要去重，确认结果可以少行。",
+            "改成 UNION ALL 会保留重复行。工具不会执行这条语句。",
+            "用同一批含重复行的数据比较 UNION 和 UNION ALL 的结果集。不写提升比例。",
         )
     ]
 

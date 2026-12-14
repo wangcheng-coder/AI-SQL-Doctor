@@ -239,6 +239,39 @@ def test_insert_without_column_list_is_reported():
     assert mysql["index_candidates"] == []
 
 
+def test_union_without_all_is_reported():
+    plain = diagnose("SELECT id FROM orders UNION SELECT id FROM customers")
+    hit = next(item for item in plain["findings"] if item["name"] == "UNION 没有 ALL")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "UNION"
+    assert plain["performance_claim"] is None
+    distinct = diagnose("SELECT id FROM orders UNION DISTINCT SELECT id FROM customers")
+    assert "UNION 没有 ALL" in {item["name"] for item in distinct["findings"]}
+    combined = diagnose("SELECT id FROM orders UNION ALL SELECT id FROM archive UNION SELECT id FROM customers")
+    assert "UNION 没有 ALL" in {item["name"] for item in combined["findings"]}
+    kept = diagnose("SELECT id FROM orders UNION ALL SELECT id FROM customers")
+    assert "UNION 没有 ALL" not in {item["name"] for item in kept["findings"]}
+    nested = diagnose("SELECT id FROM (SELECT id FROM orders UNION SELECT id FROM customers) s")
+    assert "UNION 没有 ALL" in {item["name"] for item in nested["findings"]}
+    inner_all = diagnose("SELECT id FROM (SELECT id FROM orders UNION ALL SELECT id FROM customers) s")
+    assert "UNION 没有 ALL" not in {item["name"] for item in inner_all["findings"]}
+    literal = diagnose("SELECT 'UNION' AS label FROM orders")
+    assert "UNION 没有 ALL" not in {item["name"] for item in literal["findings"]}
+    commented = diagnose("SELECT id FROM orders -- UNION SELECT id FROM customers\n")
+    assert "UNION 没有 ALL" not in {item["name"] for item in commented["findings"]}
+    excepted = diagnose("SELECT id FROM orders EXCEPT SELECT id FROM customers")
+    assert "UNION 没有 ALL" not in {item["name"] for item in excepted["findings"]}
+    intersected = diagnose("SELECT id FROM orders INTERSECT ALL SELECT id FROM customers")
+    assert "UNION 没有 ALL" not in {item["name"] for item in intersected["findings"]}
+    inserted = diagnose("INSERT INTO orders SELECT id FROM staging UNION SELECT id FROM archive")
+    assert "UNION 没有 ALL" in {item["name"] for item in inserted["findings"]}
+    assert inserted["performance_claim"] is None
+    assert inserted["index_candidates"] == []
+    mysql = diagnose("SELECT id FROM orders UNION SELECT id FROM customers", dialect="mysql")
+    assert "UNION 没有 ALL" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")

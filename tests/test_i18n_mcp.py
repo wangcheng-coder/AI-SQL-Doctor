@@ -77,6 +77,17 @@ def test_english_insert_without_column_list_keeps_sql_evidence():
     assert english.json()["report"]["index_candidates"] == []
 
 
+def test_english_union_without_all_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT id FROM orders UNION SELECT id FROM customers"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "UNION has no ALL")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "UNION"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_cross_join_without_where_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}
