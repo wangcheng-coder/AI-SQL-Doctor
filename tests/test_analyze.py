@@ -211,3 +211,29 @@ def test_having_without_group_by_is_reported():
     mysql = diagnose("SELECT id FROM orders HAVING count(*) > 1", dialect="mysql")
     assert "HAVING 没有 GROUP BY" in {item["name"] for item in mysql["findings"]}
     assert mysql["performance_claim"] is None
+
+
+def test_insert_without_column_list_is_reported():
+    missing = diagnose("INSERT INTO orders VALUES (1, 'open')")
+    hit = next(item for item in missing["findings"] if item["name"] == "INSERT 没有列清单")
+    assert hit["severity"] == "medium"
+    assert "INSERT INTO orders" in hit["evidence"]
+    assert missing["findings"][0]["name"] == "非只读语句"
+    assert missing["index_candidates"] == []
+    assert missing["performance_claim"] is None
+    selected = diagnose("INSERT INTO orders SELECT id, status FROM staging")
+    assert "INSERT 没有列清单" in {item["name"] for item in selected["findings"]}
+    named = diagnose("INSERT INTO orders (id, status) VALUES (1, 'open')")
+    assert "INSERT 没有列清单" not in {item["name"] for item in named["findings"]}
+    named_select = diagnose("INSERT INTO orders (id, status) SELECT id, status FROM staging")
+    assert "INSERT 没有列清单" not in {item["name"] for item in named_select["findings"]}
+    by_name = diagnose("INSERT INTO orders BY NAME SELECT 1 AS id")
+    assert "INSERT 没有列清单" not in {item["name"] for item in by_name["findings"]}
+    defaults = diagnose("INSERT INTO orders DEFAULT VALUES")
+    assert "INSERT 没有列清单" not in {item["name"] for item in defaults["findings"]}
+    queried = diagnose("SELECT id FROM orders")
+    assert "INSERT 没有列清单" not in {item["name"] for item in queried["findings"]}
+    mysql = diagnose("INSERT INTO orders VALUES (1, 'open')", dialect="mysql")
+    assert "INSERT 没有列清单" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+    assert mysql["index_candidates"] == []

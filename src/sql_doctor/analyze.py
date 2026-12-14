@@ -97,6 +97,7 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
             )
         found.extend(_not_in_subquery_findings(parsed))
         found.extend(_having_without_group_findings(parsed))
+        found.extend(_insert_without_columns_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -250,6 +251,29 @@ def _having_without_group_findings(parsed) -> list[dict]:
             )
         )
     return found
+
+
+def _insert_without_columns_findings(parsed) -> list[dict]:
+    """INSERT 没写列名时，值会按表的当前列顺序写入。写了列名、BY NAME 和 DEFAULT VALUES 不算。"""
+    if not isinstance(parsed, exp.Insert):
+        return []
+    if parsed.args.get("by_name") or parsed.args.get("default"):
+        return []
+    target = parsed.this
+    if isinstance(target, exp.Schema) and target.expressions:
+        return []
+    return [
+        finding(
+            "INSERT 没有列清单",
+            "medium",
+            parsed.sql(),
+            "INSERT 没有写出列名时，值的顺序必须和表的当前列顺序一致。之后加列或调换列，同一条语句会写错字段。",
+            "误执行会把值写进错误的列，或直接失败。",
+            "在 INSERT 里写上列名，再对照值的顺序。",
+            "写错列名会改变写入结果。工具不会执行这条语句。",
+            "对照表结构核对列名和值。不写提升比例。",
+        )
+    ]
 
 
 def _not_in_subquery_findings(parsed) -> list[dict]:
