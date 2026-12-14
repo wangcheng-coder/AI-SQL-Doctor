@@ -8,6 +8,17 @@ from sql_doctor.api import create_app
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_english_star_join_finding_keeps_no_speedup_claim():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    findings = english.json()["report"]["findings"]
+    hit = next(item for item in findings if item["name"] == "A join returns every column")
+    assert hit["severity"] == "medium"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_findings_keep_no_speedup_claim():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders", "explain": "Seq Scan on orders  (cost=0.00..1.00 rows=1 width=4)"}

@@ -55,6 +55,18 @@ def _structure(parsed) -> dict:
     }
 
 
+def _projection_has_star(parsed) -> bool:
+    """只看 SELECT 列表里的 *。COUNT(*) 里的星号不算。"""
+    if not isinstance(parsed, exp.Select):
+        return False
+    for expression in parsed.expressions or []:
+        if isinstance(expression, exp.Star):
+            return True
+        if isinstance(expression, exp.Column) and isinstance(expression.this, exp.Star):
+            return True
+    return False
+
+
 def _sql_findings(parsed, structure: dict) -> list[dict]:
     found = []
     if not isinstance(parsed, exp.Select):
@@ -71,7 +83,20 @@ def _sql_findings(parsed, structure: dict) -> list[dict]:
             )
         )
         return found
-    if structure["select_star"]:
+    if _projection_has_star(parsed) and structure["joins"]:
+        found.append(
+            finding(
+                "连接时返回全部列",
+                "medium",
+                "SELECT * JOIN",
+                "SELECT * 和 JOIN 一起出现时，结果会带上多张表的列，同名列也分不清来自哪张表。",
+                "列数和行宽会随连接变大，调用方更容易读到不需要的字段。",
+                "列出这次查询真正使用的列，并写上表别名。",
+                "漏列或写错表会改变结果，不能直接替换生产 SQL。",
+                "对照调用方字段后比较结果集，再用 EXPLAIN 看行宽。不写提升比例。",
+            )
+        )
+    elif structure["select_star"]:
         found.append(
             finding(
                 "查询返回全部列",

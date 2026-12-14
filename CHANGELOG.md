@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.1.10
+
+- `SELECT *` 和 `JOIN` 同时出现时单独标成中等提示。只写 `SELECT *`、列出具体列，或 `COUNT(*)` 时不记成这个问题。不写提升比例。
+
 ## 0.1.9
 
 - 镜像地址改为当前 GitHub 账号 `wangcheng-coder`。发布工作流用仓库所有者生成 `ghcr.io/${{ github.repository_owner }}/ai-sql-doctor`。

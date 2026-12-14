@@ -82,6 +82,26 @@ def test_mysql_structure_does_not_read_postgres_plan():
     assert refused["findings"][0]["name"] == "暂不支持的数据库"
 
 
+def test_select_star_with_join_is_separate_from_plain_star():
+    joined = diagnose("SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id")
+    joined_names = {item["name"] for item in joined["findings"]}
+    assert "连接时返回全部列" in joined_names
+    assert "查询返回全部列" not in joined_names
+    hit = next(item for item in joined["findings"] if item["name"] == "连接时返回全部列")
+    assert hit["severity"] == "medium"
+    assert joined["performance_claim"] is None
+    plain = diagnose("SELECT * FROM orders")
+    plain_names = {item["name"] for item in plain["findings"]}
+    assert "查询返回全部列" in plain_names
+    assert "连接时返回全部列" not in plain_names
+    listed = diagnose("SELECT o.id FROM orders o JOIN customers c ON o.customer_id = c.id")
+    assert "连接时返回全部列" not in {item["name"] for item in listed["findings"]}
+    counted = diagnose("SELECT COUNT(*) FROM orders o JOIN customers c ON o.customer_id = c.id")
+    assert "连接时返回全部列" not in {item["name"] for item in counted["findings"]}
+    qualified = diagnose("SELECT o.* FROM orders o JOIN customers c ON o.customer_id = c.id")
+    assert "连接时返回全部列" in {item["name"] for item in qualified["findings"]}
+
+
 def test_or_across_different_columns_is_reported():
     mixed = diagnose("SELECT id FROM orders WHERE status = 'open' OR customer_id = 1")
     assert "OR 连接不同列" in {item["name"] for item in mixed["findings"]}
