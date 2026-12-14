@@ -101,6 +101,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_cross_join_without_where_findings(sql))
         found.extend(_union_without_all_findings(parsed))
         found.extend(_distinct_without_join_findings(parsed))
+        found.extend(_nested_star_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -115,7 +116,9 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
                 "对照调用方字段后比较结果集，再用 EXPLAIN 看行宽。不写提升比例。",
             )
         )
-    elif structure["select_star"]:
+    elif structure["select_star"] and (
+        (isinstance(parsed, exp.Select) and _projection_has_star(parsed)) or not _nested_star_findings(parsed)
+    ):
         found.append(
             finding(
                 "查询返回全部列",
@@ -229,6 +232,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_cross_join_without_where_findings(sql))
     found.extend(_union_without_all_findings(parsed))
     found.extend(_distinct_without_join_findings(parsed))
+    found.extend(_nested_star_findings(parsed))
     return found
 
 
@@ -372,6 +376,42 @@ def _distinct_without_join_findings(parsed) -> list[dict]:
             )
         ]
     return []
+
+
+def _nested_star_findings(parsed) -> list[dict]:
+    """FROM 子查询或 CTE 的投影是 SELECT *。EXISTS 和 IN 里的星号、外层自己的 SELECT * 不算。"""
+    hit = False
+    for subquery in parsed.find_all(exp.Subquery):
+        if not isinstance(subquery.parent, exp.From):
+            continue
+        if _query_projection_has_star(subquery.this):
+            hit = True
+            break
+    if not hit:
+        for cte in parsed.find_all(exp.CTE):
+            if _query_projection_has_star(cte.this):
+                hit = True
+                break
+    if not hit:
+        return []
+    return [
+        finding(
+            "子查询返回全部列",
+            "info",
+            "SELECT *",
+            "FROM 子查询或 CTE 使用了 SELECT *。外层即使只取少数列，内层仍会先带上全部列。EXISTS 和 IN 里的 SELECT * 不记成这个问题。",
+            "列很多或含大字段时，内层会多读数据。",
+            "在子查询里列出外层真正使用的列。",
+            "漏列会改变结果，不能直接替换生产 SQL。",
+            "对照外层用到的字段后比较结果集。不写提升比例。",
+        )
+    ]
+
+
+def _query_projection_has_star(node) -> bool:
+    if isinstance(node, exp.Select):
+        return _projection_has_star(node)
+    return any(_projection_has_star(select) for select in node.find_all(exp.Select))
 
 
 def _not_in_subquery_findings(parsed) -> list[dict]:

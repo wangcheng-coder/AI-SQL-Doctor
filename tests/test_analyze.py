@@ -304,6 +304,45 @@ def test_distinct_without_join_is_reported():
     assert mysql["performance_claim"] is None
 
 
+def test_nested_select_star_is_reported():
+    nested = diagnose("SELECT id FROM (SELECT * FROM orders) s")
+    hit = next(item for item in nested["findings"] if item["name"] == "子查询返回全部列")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "SELECT *"
+    assert "查询返回全部列" not in {item["name"] for item in nested["findings"]}
+    assert nested["performance_claim"] is None
+    both = diagnose("SELECT * FROM (SELECT * FROM orders) s")
+    names = {item["name"] for item in both["findings"]}
+    assert "子查询返回全部列" in names
+    assert "查询返回全部列" in names
+    plain = diagnose("SELECT * FROM orders")
+    assert "子查询返回全部列" not in {item["name"] for item in plain["findings"]}
+    assert "查询返回全部列" in {item["name"] for item in plain["findings"]}
+    exists = diagnose("SELECT id FROM orders WHERE EXISTS (SELECT * FROM customers c WHERE c.id = orders.customer_id)")
+    assert "子查询返回全部列" not in {item["name"] for item in exists["findings"]}
+    included = diagnose("SELECT id FROM orders WHERE customer_id IN (SELECT * FROM customers)")
+    assert "子查询返回全部列" not in {item["name"] for item in included["findings"]}
+    cte = diagnose("WITH s AS (SELECT * FROM orders) SELECT id FROM s")
+    assert "子查询返回全部列" in {item["name"] for item in cte["findings"]}
+    assert "查询返回全部列" not in {item["name"] for item in cte["findings"]}
+    joined = diagnose("SELECT id FROM (SELECT * FROM orders) o JOIN customers c ON o.customer_id = c.id")
+    joined_names = {item["name"] for item in joined["findings"]}
+    assert "子查询返回全部列" in joined_names
+    assert "连接时返回全部列" not in joined_names
+    counted = diagnose("SELECT COUNT(*) FROM orders")
+    assert "子查询返回全部列" not in {item["name"] for item in counted["findings"]}
+    assert "查询返回全部列" in {item["name"] for item in counted["findings"]}
+    literal = diagnose("SELECT 'SELECT *' AS label FROM orders")
+    assert "子查询返回全部列" not in {item["name"] for item in literal["findings"]}
+    inserted = diagnose("INSERT INTO kept SELECT id FROM (SELECT * FROM orders) s")
+    assert "子查询返回全部列" in {item["name"] for item in inserted["findings"]}
+    assert inserted["performance_claim"] is None
+    assert inserted["index_candidates"] == []
+    mysql = diagnose("SELECT id FROM (SELECT * FROM orders) s", dialect="mysql")
+    assert "子查询返回全部列" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")

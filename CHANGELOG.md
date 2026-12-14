@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.1.19
+
+- `FROM` 子查询或 CTE 里的 `SELECT *` 单独标成提示。外层自己的 `SELECT *`、`EXISTS` 和 `IN` 里的星号不记成这个问题。语句仍然不会执行，也不写提升比例。
+
 ## 0.1.18
 
 - `SELECT DISTINCT` 且同一层没有 `JOIN` 时单独标成提示。带 `JOIN` 的 `DISTINCT`、`DISTINCT ON` 和 `COUNT(DISTINCT)` 不记成这个问题。语句仍然不会执行，也不写提升比例。

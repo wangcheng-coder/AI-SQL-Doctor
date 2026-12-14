@@ -99,6 +99,17 @@ def test_english_distinct_without_join_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_nested_select_star_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "SELECT id FROM (SELECT * FROM orders) s"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "A subquery returns every column")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "SELECT *"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+
+
 def test_english_cross_join_without_where_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}
