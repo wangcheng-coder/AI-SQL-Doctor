@@ -133,6 +133,21 @@ def test_english_between_on_expression_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_merge_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {
+        "sql": "MERGE INTO orders USING customers ON orders.id = customers.id "
+        "WHEN MATCHED THEN UPDATE SET name = customers.name"
+    }
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "MERGE changes rows by match")
+    assert hit["severity"] == "medium"
+    assert hit["evidence"] == "MERGE"
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+    assert english.json()["report"]["index_candidates"] == []
+
+
 def test_english_truncate_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "TRUNCATE orders"}

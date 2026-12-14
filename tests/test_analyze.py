@@ -447,6 +447,37 @@ def test_truncate_is_reported_separately_from_unqualified_delete():
     assert mysql["index_candidates"] == []
 
 
+def test_merge_is_reported_separately_from_update():
+    merged = diagnose(
+        "MERGE INTO orders USING customers ON orders.id = customers.id "
+        "WHEN MATCHED THEN UPDATE SET name = customers.name"
+    )
+    hit = next(item for item in merged["findings"] if item["name"] == "MERGE 会按匹配改表")
+    assert hit["severity"] == "medium"
+    assert hit["evidence"] == "MERGE"
+    names = {item["name"] for item in merged["findings"]}
+    assert "非只读语句" in names
+    assert "DELETE 或 UPDATE 没有 WHERE" not in names
+    assert merged["performance_claim"] is None
+    assert merged["index_candidates"] == []
+    updated = diagnose("UPDATE orders SET name = 'a' WHERE id = 1")
+    assert "MERGE 会按匹配改表" not in {item["name"] for item in updated["findings"]}
+    deleted = diagnose("DELETE FROM orders WHERE id = 1")
+    assert "MERGE 会按匹配改表" not in {item["name"] for item in deleted["findings"]}
+    inserted = diagnose("INSERT INTO orders (id) VALUES (1)")
+    assert "MERGE 会按匹配改表" not in {item["name"] for item in inserted["findings"]}
+    selected = diagnose("SELECT id FROM orders")
+    assert "MERGE 会按匹配改表" not in {item["name"] for item in selected["findings"]}
+    mysql = diagnose(
+        "MERGE INTO orders USING customers ON orders.id = customers.id "
+        "WHEN MATCHED THEN UPDATE SET name = customers.name",
+        dialect="mysql",
+    )
+    assert "MERGE 会按匹配改表" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+    assert mysql["index_candidates"] == []
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")

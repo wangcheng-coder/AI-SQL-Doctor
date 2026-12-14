@@ -106,6 +106,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_between_nonsargable_findings(parsed))
         found.extend(_truncate_findings(parsed))
         found.extend(_window_missing_order_findings(parsed))
+        found.extend(_merge_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -241,6 +242,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_between_nonsargable_findings(parsed))
     found.extend(_truncate_findings(parsed))
     found.extend(_window_missing_order_findings(parsed))
+    found.extend(_merge_findings(parsed))
     return found
 
 
@@ -538,6 +540,25 @@ def _window_missing_order_findings(parsed) -> list[dict]:
             )
         )
     return found
+
+
+def _merge_findings(parsed) -> list[dict]:
+    """MERGE 会按匹配改表。UPDATE、DELETE 和 INSERT 不算。"""
+    node = parsed if isinstance(parsed, exp.Merge) else next(iter(parsed.find_all(exp.Merge)), None)
+    if node is None:
+        return []
+    return [
+        finding(
+            "MERGE 会按匹配改表",
+            "medium",
+            "MERGE",
+            "MERGE 会按匹配条件更新、插入或删除行。写错 ON 条件会改到别的行。UPDATE、DELETE 和 INSERT 不记成这个问题。",
+            "误执行会改表里的行，匹配范围变大时影响行也会变多。",
+            "核对 ON 条件和每个 WHEN 分支，并在独立环境由人确认。",
+            "工具不会执行这条语句。写错匹配会改到别的行。",
+            "用同一批数据核对匹配行和每个分支的影响。不写提升比例。",
+        )
+    ]
 
 
 def _truncate_findings(parsed) -> list[dict]:
