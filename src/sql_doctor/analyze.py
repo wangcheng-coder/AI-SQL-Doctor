@@ -109,6 +109,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_merge_findings(parsed))
         found.extend(_offset_without_limit_findings(parsed))
         found.extend(_for_update_findings(parsed))
+        found.extend(_vacuum_analyze_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -247,6 +248,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_merge_findings(parsed))
     found.extend(_offset_without_limit_findings(parsed))
     found.extend(_for_update_findings(parsed))
+    found.extend(_vacuum_analyze_findings(parsed))
     return found
 
 
@@ -544,6 +546,28 @@ def _window_missing_order_findings(parsed) -> list[dict]:
             )
         )
     return found
+
+
+def _vacuum_analyze_findings(parsed) -> list[dict]:
+    """VACUUM 或 ANALYZE。EXPLAIN 和 EXPLAIN ANALYZE 不算。"""
+    if isinstance(parsed, exp.Analyze):
+        evidence = "ANALYZE"
+    elif isinstance(parsed, exp.Command) and str(parsed.this or "").upper() == "VACUUM":
+        evidence = "VACUUM"
+    else:
+        return []
+    return [
+        finding(
+            "VACUUM 或 ANALYZE 会改统计信息",
+            "info",
+            evidence,
+            "VACUUM 会清理死元组，ANALYZE 会重写规划器统计信息。EXPLAIN 和 EXPLAIN ANALYZE 不记成这个问题。这是维护语句，不是查询变慢的证据。",
+            "在业务高峰执行会占用 I/O，并可能挡住写入。",
+            "放到低峰，并确认目标表。",
+            "工具不会执行这条语句。VACUUM FULL 还会重写表。",
+            "确认目标表和维护窗口。不写提升比例。",
+        )
+    ]
 
 
 def _for_update_findings(parsed) -> list[dict]:

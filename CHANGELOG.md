@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.1.27
+
+- `VACUUM` 或 `ANALYZE` 单独标成提示。它们会清理死元组或重写统计信息。`EXPLAIN` 和 `EXPLAIN ANALYZE` 不记成这个问题。语句仍然不会执行，也不写提升比例。
+
 ## 0.1.26
 
 - `SELECT` 使用 `FOR UPDATE` 或 `FOR NO KEY UPDATE` 时单独标成提示。`FOR SHARE` 和 `FOR KEY SHARE` 不记成这个问题。语句仍然不会执行，也不写提升比例。

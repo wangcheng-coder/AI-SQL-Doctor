@@ -447,6 +447,31 @@ def test_truncate_is_reported_separately_from_unqualified_delete():
     assert mysql["index_candidates"] == []
 
 
+def test_vacuum_or_analyze_is_a_hint():
+    vacuumed = diagnose("VACUUM orders")
+    hit = next(item for item in vacuumed["findings"] if item["name"] == "VACUUM 或 ANALYZE 会改统计信息")
+    assert hit["severity"] == "info"
+    assert hit["evidence"] == "VACUUM"
+    assert "非只读语句" in {item["name"] for item in vacuumed["findings"]}
+    assert vacuumed["performance_claim"] is None
+    assert vacuumed["index_candidates"] == []
+    full = diagnose("VACUUM FULL orders")
+    assert next(item for item in full["findings"] if item["name"] == "VACUUM 或 ANALYZE 会改统计信息")["evidence"] == "VACUUM"
+    analyzed = diagnose("ANALYZE orders")
+    assert next(item for item in analyzed["findings"] if item["name"] == "VACUUM 或 ANALYZE 会改统计信息")["evidence"] == "ANALYZE"
+    verbose = diagnose("ANALYZE VERBOSE orders")
+    assert "VACUUM 或 ANALYZE 会改统计信息" in {item["name"] for item in verbose["findings"]}
+    explained = diagnose("EXPLAIN ANALYZE SELECT id FROM orders")
+    assert "VACUUM 或 ANALYZE 会改统计信息" not in {item["name"] for item in explained["findings"]}
+    selected = diagnose("SELECT id FROM orders")
+    assert "VACUUM 或 ANALYZE 会改统计信息" not in {item["name"] for item in selected["findings"]}
+    deleted = diagnose("DELETE FROM orders WHERE id = 1")
+    assert "VACUUM 或 ANALYZE 会改统计信息" not in {item["name"] for item in deleted["findings"]}
+    mysql = diagnose("ANALYZE orders", dialect="mysql")
+    assert "VACUUM 或 ANALYZE 会改统计信息" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+
+
 def test_for_update_is_a_hint():
     locked = diagnose("SELECT id FROM orders WHERE id = 1 FOR UPDATE")
     hit = next(item for item in locked["findings"] if item["name"] == "SELECT 使用了行锁")
