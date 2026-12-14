@@ -104,6 +104,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_nested_star_findings(parsed))
         found.extend(_update_set_subquery_findings(parsed))
         found.extend(_between_nonsargable_findings(parsed))
+        found.extend(_truncate_findings(parsed))
         return found
     if _projection_has_star(parsed) and structure["joins"]:
         found.append(
@@ -237,6 +238,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_nested_star_findings(parsed))
     found.extend(_update_set_subquery_findings(parsed))
     found.extend(_between_nonsargable_findings(parsed))
+    found.extend(_truncate_findings(parsed))
     return found
 
 
@@ -490,6 +492,25 @@ def _between_in_filter(node) -> bool:
             return False
         parent = parent.parent
     return False
+
+
+def _truncate_findings(parsed) -> list[dict]:
+    """TRUNCATE 会清空整张表。DELETE 没有 WHERE 已经另有提示，这里不再把它记成同一条。"""
+    node = parsed if isinstance(parsed, exp.TruncateTable) else next(iter(parsed.find_all(exp.TruncateTable)), None)
+    if node is None:
+        return []
+    return [
+        finding(
+            "TRUNCATE 会清空表",
+            "high",
+            node.sql(),
+            "TRUNCATE 会清空整张表，通常还要拿访问独占锁。这和 DELETE 没有 WHERE 不是同一条提示。",
+            "误执行会丢掉表里的全部行，并可能影响标识列。",
+            "如果只想删一部分行，改成带 WHERE 的 DELETE，并在独立环境由人确认。",
+            "工具不会执行这条语句。清空表不能按行撤回。",
+            "确认目标表和是否需要保留行。不写提升比例。",
+        )
+    ]
 
 
 def _not_in_subquery_findings(parsed) -> list[dict]:

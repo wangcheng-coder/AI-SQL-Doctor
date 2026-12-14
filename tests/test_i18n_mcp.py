@@ -133,6 +133,18 @@ def test_english_between_on_expression_keeps_evidence():
     assert english.json()["report"]["performance_claim"] is None
 
 
+def test_english_truncate_keeps_evidence():
+    client = TestClient(create_app(":memory:"))
+    body = {"sql": "TRUNCATE orders"}
+    english = client.post("/api/diagnose", json=body, headers={"Accept-Language": "en"})
+    hit = next(item for item in english.json()["report"]["findings"] if item["name"] == "TRUNCATE empties the table")
+    assert hit["severity"] == "high"
+    assert "TRUNCATE" in hit["evidence"]
+    assert "speedup" in hit["verification"]
+    assert english.json()["report"]["performance_claim"] is None
+    assert english.json()["report"]["index_candidates"] == []
+
+
 def test_english_cross_join_without_where_keeps_evidence():
     client = TestClient(create_app(":memory:"))
     body = {"sql": "SELECT id FROM orders CROSS JOIN customers"}

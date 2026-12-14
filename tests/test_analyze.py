@@ -399,6 +399,31 @@ def test_between_on_expression_is_reported():
     assert mysql["performance_claim"] is None
 
 
+def test_truncate_is_reported_separately_from_unqualified_delete():
+    truncated = diagnose("TRUNCATE orders")
+    hit = next(item for item in truncated["findings"] if item["name"] == "TRUNCATE 会清空表")
+    assert hit["severity"] == "high"
+    assert "TRUNCATE" in hit["evidence"]
+    names = {item["name"] for item in truncated["findings"]}
+    assert "非只读语句" in names
+    assert "DELETE 或 UPDATE 没有 WHERE" not in names
+    assert truncated["performance_claim"] is None
+    assert truncated["index_candidates"] == []
+    restart = diagnose("TRUNCATE TABLE orders RESTART IDENTITY")
+    assert "TRUNCATE 会清空表" in {item["name"] for item in restart["findings"]}
+    deleted = diagnose("DELETE FROM orders")
+    assert "TRUNCATE 会清空表" not in {item["name"] for item in deleted["findings"]}
+    assert "DELETE 或 UPDATE 没有 WHERE" in {item["name"] for item in deleted["findings"]}
+    guarded = diagnose("DELETE FROM orders WHERE id = 1")
+    assert "TRUNCATE 会清空表" not in {item["name"] for item in guarded["findings"]}
+    selected = diagnose("SELECT id FROM orders")
+    assert "TRUNCATE 会清空表" not in {item["name"] for item in selected["findings"]}
+    mysql = diagnose("TRUNCATE orders", dialect="mysql")
+    assert "TRUNCATE 会清空表" in {item["name"] for item in mysql["findings"]}
+    assert mysql["performance_claim"] is None
+    assert mysql["index_candidates"] == []
+
+
 def test_explicit_cross_join_without_where_is_reported():
     missing = diagnose("SELECT id FROM orders CROSS JOIN customers")
     hit = next(item for item in missing["findings"] if item["name"] == "CROSS JOIN 没有 WHERE")
