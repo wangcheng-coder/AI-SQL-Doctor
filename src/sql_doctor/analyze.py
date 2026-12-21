@@ -51,7 +51,7 @@ def _structure(parsed) -> dict:
         "limit": limit.sql() if limit else None,
         "offset": int(offset.expression.this) if offset and isinstance(offset.expression, exp.Literal) else None,
         "likes": likes,
-        "select_star": any(True for _ in parsed.find_all(exp.Star)),
+        "select_star": any(_projection_has_star(query) for query in parsed.find_all(exp.Select)),
     }
 
 
@@ -125,9 +125,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "", dialect: str = "postgr
                 "对照调用方字段后比较结果集，再用 EXPLAIN 看行宽。不写提升比例。",
             )
         )
-    elif structure["select_star"] and (
-        (isinstance(parsed, exp.Select) and _projection_has_star(parsed)) or not _nested_star_findings(parsed)
-    ):
+    elif _projection_has_star(parsed):
         found.append(
             finding(
                 "查询返回全部列",

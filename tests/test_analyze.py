@@ -331,7 +331,7 @@ def test_nested_select_star_is_reported():
     assert "连接时返回全部列" not in joined_names
     counted = diagnose("SELECT COUNT(*) FROM orders")
     assert "子查询返回全部列" not in {item["name"] for item in counted["findings"]}
-    assert "查询返回全部列" in {item["name"] for item in counted["findings"]}
+    assert "查询返回全部列" not in {item["name"] for item in counted["findings"]}
     literal = diagnose("SELECT 'SELECT *' AS label FROM orders")
     assert "子查询返回全部列" not in {item["name"] for item in literal["findings"]}
     inserted = diagnose("INSERT INTO kept SELECT id FROM (SELECT * FROM orders) s")
