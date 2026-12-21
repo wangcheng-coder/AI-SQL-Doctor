@@ -646,7 +646,7 @@ def _for_update_findings(parsed) -> list[dict]:
 
 def _offset_without_limit_findings(parsed) -> list[dict]:
     """顶层 OFFSET 没有 LIMIT。已经写了 LIMIT，或只在子查询里 OFFSET，不算。"""
-    if not isinstance(parsed, exp.Select):
+    if not isinstance(parsed, (exp.Select, exp.SetOperation)):
         return []
     if parsed.args.get("limit") is not None or parsed.args.get("offset") is None:
         return []
