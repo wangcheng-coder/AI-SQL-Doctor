@@ -67,7 +67,7 @@ def _projection_has_star(parsed) -> bool:
     return False
 
 
-def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
+def _sql_findings(parsed, structure: dict, sql: str = "", dialect: str = "postgres") -> list[dict]:
     found = []
     if not isinstance(parsed, exp.Select):
         found.append(
@@ -106,7 +106,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
         found.extend(_update_set_subquery_findings(parsed))
         found.extend(_between_nonsargable_findings(parsed))
         found.extend(_truncate_findings(parsed))
-        found.extend(_window_missing_order_findings(parsed))
+        found.extend(_window_missing_order_findings(parsed, dialect))
         found.extend(_merge_findings(parsed))
         found.extend(_offset_without_limit_findings(parsed))
         found.extend(_for_update_findings(parsed))
@@ -246,7 +246,7 @@ def _sql_findings(parsed, structure: dict, sql: str = "") -> list[dict]:
     found.extend(_update_set_subquery_findings(parsed))
     found.extend(_between_nonsargable_findings(parsed))
     found.extend(_truncate_findings(parsed))
-    found.extend(_window_missing_order_findings(parsed))
+    found.extend(_window_missing_order_findings(parsed, dialect))
     found.extend(_merge_findings(parsed))
     found.extend(_offset_without_limit_findings(parsed))
     found.extend(_for_update_findings(parsed))
@@ -540,10 +540,17 @@ _WINDOW_NEEDS_ORDER = frozenset({
 })
 
 
-def _window_missing_order_findings(parsed) -> list[dict]:
+def _window_key(identifier, dialect: str) -> str:
+    if dialect == "postgres" and identifier.args.get("quoted"):
+        return identifier.name
+    return identifier.name.lower()
+
+
+def _window_missing_order_findings(parsed, dialect: str = "postgres") -> list[dict]:
     """排序窗口没有 ORDER BY。聚合窗口和已经写了 ORDER BY 的窗口不算。"""
     found = []
     seen = set()
+    scopes = {}
     for window in parsed.find_all(exp.Window):
         if window.args.get("order"):
             continue
@@ -552,6 +559,28 @@ def _window_missing_order_findings(parsed) -> list[dict]:
         name = sql_name().upper() if callable(sql_name) else ""
         if name not in _WINDOW_NEEDS_ORDER:
             continue
+        ref = window.args.get("alias")
+        owner = window.find_ancestor(exp.Select) if ref is not None else None
+        if owner is not None:
+            if id(owner) not in scopes:
+                scopes[id(owner)] = {
+                    _window_key(w.this, dialect): w for w in owner.args.get("windows") or []
+                }
+            definitions = scopes[id(owner)]
+            visited = set()
+            ordered = False
+            while ref is not None:
+                key = _window_key(ref, dialect)
+                target = definitions.get(key)
+                if key in visited or target is None:
+                    break
+                visited.add(key)
+                if target.args.get("order"):
+                    ordered = True
+                    break
+                ref = target.args.get("alias")
+            if ordered:
+                continue
         evidence = window.sql()
         if evidence in seen:
             continue
@@ -1048,7 +1077,7 @@ def diagnose(sql: str, explain: str | None = None, dialect: str = "postgres", ex
         "structure": structure,
         "explain_nodes": nodes,
         "cost_shares": shares,
-        "findings": _sql_findings(parsed, structure, sql) + _explain_findings(nodes) + _cost_findings(shares),
+        "findings": _sql_findings(parsed, structure, sql, dialect) + _explain_findings(nodes) + _cost_findings(shares),
         "index_candidates": _index_candidates(parsed, existing_indexes),
         "performance_claim": None,
     }
