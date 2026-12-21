@@ -813,12 +813,17 @@ def _parse_explain_text(text: str) -> list[dict]:
             continue
         detail = raw.strip()
         removed = re.search(r"Rows Removed by Filter:\s*(\d+)", detail)
-        buffers = re.search(r"shared hit=(\d+).*?read=(\d+)", detail)
         if removed:
             current["rows_removed"] = int(removed.group(1))
-        elif buffers:
-            current["shared_hit"] = int(buffers.group(1))
-            current["shared_read"] = int(buffers.group(2))
+        elif detail.startswith("Buffers:"):
+            for group in detail.removeprefix("Buffers:").split(","):
+                fields = group.split()
+                if fields[:1] != ["shared"]:
+                    continue
+                for field in fields[1:]:
+                    match = re.fullmatch(r"(hit|read)=(\d+)", field)
+                    if match:
+                        current["shared_" + match[1]] = int(match[2])
         elif detail.startswith("Filter:"):
             current["filter"] = detail
     return nodes
