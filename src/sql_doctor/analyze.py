@@ -304,7 +304,7 @@ def _insert_without_columns_findings(parsed) -> list[dict]:
 
 def _cross_join_without_where_findings(sql: str) -> list[dict]:
     """显式 CROSS JOIN 所在的 SELECT 没有 WHERE。普通 JOIN 和逗号连接不算。"""
-    if not sql or not re.search(r"(?i)\bcross\s+join\b", sql):
+    if not sql or not re.search(r"(?i)\bcross\b", sql):
         return []
     from sqlglot.tokens import Tokenizer
 
