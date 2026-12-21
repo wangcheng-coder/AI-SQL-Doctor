@@ -36,7 +36,7 @@ def format_sql(sql: str, dialect: str = "postgres") -> str:
 
 def _structure(parsed) -> dict:
     likes = []
-    for item in parsed.find_all(exp.Like):
+    for item in parsed.find_all(exp.Like, exp.ILike):
         value = item.expression.this if isinstance(item.expression, exp.Literal) else item.expression.sql()
         likes.append({"expression": item.sql(), "pattern": str(value)})
     offset = parsed.args.get("offset")
