@@ -41,6 +41,13 @@ def _structure(parsed) -> dict:
         likes.append({"expression": item.sql(), "pattern": str(value)})
     offset = parsed.args.get("offset")
     limit = parsed.args.get("limit")
+    offset_rows = None
+    if offset and isinstance(offset.expression, exp.Literal):
+        try:
+            offset_rows = int(offset.expression.this)
+        except ValueError:
+            # Parsed SQL can contain a literal that is not an integer count.
+            pass
     return {
         "statement": type(parsed).__name__,
         "tables": sorted({table.name for table in parsed.find_all(exp.Table)}),
@@ -49,7 +56,7 @@ def _structure(parsed) -> dict:
         "group_by": parsed.args.get("group").sql() if parsed.args.get("group") else None,
         "order_by": parsed.args.get("order").sql() if parsed.args.get("order") else None,
         "limit": limit.sql() if limit else None,
-        "offset": int(offset.expression.this) if offset and isinstance(offset.expression, exp.Literal) else None,
+        "offset": offset_rows,
         "likes": likes,
         "select_star": any(_projection_has_star(query) for query in parsed.find_all(exp.Select)),
     }
