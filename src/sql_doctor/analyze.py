@@ -904,14 +904,19 @@ def cost_shares(nodes: list[dict]) -> list[dict]:
     if not nodes:
         return []
     total = max(node["cost_end"] for node in nodes)
-    rows = []
+    # Text plans may indent children by more than one unit. In preorder the
+    # nearest preceding shallower node is their parent, just as in JSON.
+    child_costs = [0.0] * len(nodes)
+    ancestors: list[int] = []
     for index, node in enumerate(nodes):
-        child_cost = 0.0
-        for later in nodes[index + 1 :]:
-            if later["depth"] <= node["depth"]:
-                break
-            if later["depth"] == node["depth"] + 1:
-                child_cost += later["cost_end"]
+        while ancestors and nodes[ancestors[-1]]["depth"] >= node["depth"]:
+            ancestors.pop()
+        if ancestors:
+            child_costs[ancestors[-1]] += node["cost_end"]
+        ancestors.append(index)
+
+    rows = []
+    for node, child_cost in zip(nodes, child_costs):
         exclusive = max(0.0, node["cost_end"] - child_cost)
         rows.append({**node, "exclusive_cost": exclusive, "cost_share": (exclusive / total) if total else None})
     return rows
