@@ -179,7 +179,8 @@ def _sql_findings(parsed, structure: dict, sql: str = "", dialect: str = "postgr
             )
         )
     for join in parsed.find_all(exp.Join):
-        if join.args.get("on") is None and not join.args.get("using"):
+        # NATURAL joins match identically named columns without an explicit ON/USING.
+        if not join.args.get("on") and not join.args.get("using") and join.method != "NATURAL":
             found.append(
                 finding(
                     "连接没有条件",
