@@ -856,6 +856,10 @@ def _parse_explain_json(text: str) -> list[dict]:
                 "rows_removed": int(removed) if isinstance(removed, int) else None,
             }
         )
+        for source, target in (("Shared Hit Blocks", "shared_hit"), ("Shared Read Blocks", "shared_read")):
+            value = plan.get(source)
+            if type(value) is int and value >= 0:
+                nodes[-1][target] = value
         for child in plan.get("Plans") or []:
             if isinstance(child, dict):
                 walk(child, depth + 1)
